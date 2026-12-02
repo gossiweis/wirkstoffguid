@@ -1,7 +1,7 @@
 // Offline-Cache für Diashow Studio (App-Dateien; Bilder/Musik bleiben lokal im Browser)
-const CACHE = 'diashow-studio-v2';
+const CACHE = 'diashow-studio-v3';
 const FILES = ['./', './index.html', './style.css', './app.js', './manifest.json',
-  './icons/icon-192.png', './icons/icon-512.png', './icons/icon-180.png', './icons/icon-maskable-512.png'];
+  './vendor/mp4-muxer.js', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-180.png', './icons/icon-maskable-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));

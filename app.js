@@ -352,14 +352,19 @@ function startAudio(offset, dest) {
   src.buffer = state.audio.buffer;
   const gain = a.createGain();
   src.connect(gain).connect(dest);
-  const fi = S.audioFadeIn, fo = Math.min(S.audioFadeOut, end);
-  const gainAt = (x) => clamp(Math.min(fi > 0 ? x / fi : 1, fo > 0 ? (end - x) / fo : 1), 0, 1);
   const now = a.currentTime + 0.02;
-  gain.gain.setValueAtTime(gainAt(offset), now);
-  const points = [fi, end - fo, end].filter((p) => p > offset).sort((x, y) => x - y);
-  for (const p of points) gain.gain.linearRampToValueAtTime(gainAt(p), now + (p - offset));
+  scheduleEnvelope(gain.gain, offset, now, end);
   src.start(now, offset, end - offset);
   return { src, gain, startCtx: now, offset };
+}
+
+/** Ein-/Ausblendung der Musik als Lautstärke-Verlauf planen (ab Songposition `offset`, Kontextzeit `now`). */
+function scheduleEnvelope(param, offset, now, end) {
+  const fi = S.audioFadeIn, fo = Math.min(S.audioFadeOut, end);
+  const gainAt = (x) => clamp(Math.min(fi > 0 ? x / fi : 1, fo > 0 ? (end - x) / fo : 1), 0, 1);
+  param.setValueAtTime(gainAt(offset), now);
+  const points = [fi, end - fo, end].filter((p) => p > offset).sort((x, y) => x - y);
+  for (const p of points) param.linearRampToValueAtTime(gainAt(p), now + (p - offset));
 }
 
 function stopAudioNode(node) {
@@ -722,41 +727,137 @@ function makeTicker(fps, cb) {
   return () => { w.postMessage(0); w.terminate(); URL.revokeObjectURL(url); };
 }
 
-async function startExport() {
-  const tl = getTimeline();
-  if (!tl.N) return;
-  if (!window.MediaRecorder || !canvas.captureStream) {
-    notify('Dieser Browser unterstützt keinen Video-Export. Bitte aktuelles Chrome, Edge oder Firefox verwenden.');
-    return;
+/* ----- Export A: WebCodecs -> echte Standard-MP4 (H.264 + AAC), schneller als Echtzeit.
+ * Dieses Format akzeptiert die iPhone-Fotos-App („Video sichern“) zuverlässig. */
+const AVC_LEVELS = [ // [Level-Code, max. Makroblöcke pro Bild, max. Makroblöcke pro Sekunde]
+  ['28', 8192, 245760], ['2a', 8704, 522240], ['32', 22080, 589824], ['33', 36864, 983040], ['34', 36864, 2073600],
+];
+
+async function pickAvcConfig(W, H, fps, bitrate) {
+  if (!window.VideoEncoder || !window.VideoFrame || !window.Mp4Muxer) return null;
+  const mbs = Math.ceil(W / 16) * Math.ceil(H / 16);
+  const level = (AVC_LEVELS.find(([, f, r]) => mbs <= f && mbs * fps <= r) || AVC_LEVELS[AVC_LEVELS.length - 1])[0];
+  for (const profile of ['6400', '4d00', '4200']) { // High, Main, Baseline
+    const cfg = { codec: `avc1.${profile}${level}`, width: W, height: H, bitrate, framerate: fps,
+      avc: { format: 'avc' }, latencyMode: 'quality' };
+    try {
+      const r = await VideoEncoder.isConfigSupported(cfg);
+      if (r.supported) return cfg;
+    } catch (e) { /* nächstes Profil */ }
   }
-  pause();
-  readSettings();
-  applyResolution();
+  return null;
+}
+
+async function pickAacConfig() {
+  if (!window.AudioEncoder || !window.AudioData) return null;
+  for (const sampleRate of [48000, 44100]) {
+    const cfg = { codec: 'mp4a.40.2', sampleRate, numberOfChannels: 2, bitrate: 192000 };
+    try {
+      const r = await AudioEncoder.isConfigSupported(cfg);
+      if (r.supported) return cfg;
+    } catch (e) { /* weiter */ }
+  }
+  return null;
+}
+
+/** Musik mit Ein-/Ausblendung offline in einen Stereo-Puffer rendern (Länge = Videolänge). */
+async function renderAudioOffline(total, sampleRate) {
+  const len = Math.max(1, Math.ceil(total * sampleRate));
+  const oc = new OfflineAudioContext(2, len, sampleRate);
+  const end = Math.min(total, state.audio.buffer.duration);
+  const src = oc.createBufferSource();
+  src.buffer = state.audio.buffer;
+  const gain = oc.createGain();
+  src.connect(gain).connect(oc.destination);
+  scheduleEnvelope(gain.gain, 0, 0, end);
+  src.start(0, 0, end);
+  return oc.startRendering();
+}
+
+const nextTick = () => new Promise((r) => setTimeout(r, 0));
+
+async function exportWebCodecs(tl, exp, progress) {
+  const W = canvas.width, H = canvas.height, fps = S.fps;
+  const vbr = Math.round(W * H * fps * S.quality);
+  const vcfg = await pickAvcConfig(W, H, fps, vbr);
+  if (!vcfg) return null;
+  const acfg = state.audio ? await pickAacConfig() : null;
+  if (state.audio && !acfg) return null; // kein AAC-Encoder -> Ersatzweg mit Ton nehmen
+
+  const muxer = new Mp4Muxer.Muxer({
+    target: new Mp4Muxer.ArrayBufferTarget(),
+    video: { codec: 'avc', width: W, height: H, frameRate: fps },
+    audio: acfg ? { codec: acfg.codec === 'opus' ? 'opus' : 'aac', sampleRate: acfg.sampleRate, numberOfChannels: 2 } : undefined,
+    fastStart: 'in-memory', // „moov“ am Dateianfang – wie bei Kamera-Videos
+    firstTimestampBehavior: 'offset',
+  });
+  let failure = null;
+  const venc = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: (e) => { failure = e; } });
+  venc.configure(vcfg);
+
+  const frames = Math.max(1, Math.round(tl.total * fps));
+  const frameDur = 1e6 / fps;
+  const keyEvery = fps * 2;
+  for (let f = 0; f < frames; f++) {
+    if (exp.cancelled) { try { venc.close(); } catch (e) { /* */ } return 'cancelled'; }
+    if (failure) throw failure;
+    const t = f / fps;
+    // Sicherstellen, dass die Bilder in voller Auflösung geladen sind (nie unscharfe Vorschau im Video)
+    const idx = Math.min(tl.N - 1, Math.floor(t / tl.D));
+    manageCache(idx);
+    const need = [state.images[idx], state.images[idx + 1]].filter((im) => im && !im.full && !im.failed);
+    if (need.length) await Promise.all(need.map(ensureFull));
+    renderFrame(t);
+    const vf = new VideoFrame(canvas, { timestamp: Math.round(f * frameDur), duration: Math.round(frameDur) });
+    venc.encode(vf, { keyFrame: f % keyEvery === 0 });
+    vf.close();
+    while (venc.encodeQueueSize > 8) await new Promise((r) => setTimeout(r, 2));
+    if (f % 5 === 0) { progress(t, (f + 1) / frames * (acfg ? 0.95 : 1)); await nextTick(); }
+  }
+  await venc.flush();
+  venc.close();
+  if (failure) throw failure;
+
+  if (acfg) {
+    progress(tl.total, 0.96, 'Ton wird codiert…');
+    const buf = await renderAudioOffline(tl.total, acfg.sampleRate);
+    const aenc = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error: (e) => { failure = e; } });
+    aenc.configure(acfg);
+    const L = buf.getChannelData(0), R = buf.getChannelData(1);
+    const step = acfg.sampleRate; // 1 Sekunde pro Block
+    for (let o = 0; o < buf.length; o += step) {
+      if (exp.cancelled) { try { aenc.close(); } catch (e) { /* */ } return 'cancelled'; }
+      const n = Math.min(step, buf.length - o);
+      const data = new Float32Array(n * 2);
+      data.set(L.subarray(o, o + n), 0);
+      data.set(R.subarray(o, o + n), n);
+      const ad = new AudioData({ format: 'f32-planar', sampleRate: acfg.sampleRate, numberOfFrames: n,
+        numberOfChannels: 2, timestamp: Math.round(o / acfg.sampleRate * 1e6), data });
+      aenc.encode(ad);
+      ad.close();
+      if (aenc.encodeQueueSize > 8) await new Promise((r) => setTimeout(r, 2));
+    }
+    await aenc.flush();
+    aenc.close();
+    if (failure) throw failure;
+  }
+  muxer.finalize();
+  return { blob: new Blob([muxer.target.buffer], { type: 'video/mp4' }), ext: 'mp4', label: acfg ? 'MP4 (H.264 + AAC-Ton)' : 'MP4 (H.264)' };
+}
+
+/* ----- Export B (Ersatz): MediaRecorder in Echtzeit, falls WebCodecs fehlt. */
+async function exportRecorder(tl, exp, progress) {
+  if (!window.MediaRecorder || !canvas.captureStream) return null;
   const mime = pickMime();
   const ext = mime.startsWith('video/mp4') ? 'mp4' : 'webm';
-
-  // Dialog
-  $('#exportModal').hidden = false;
-  $('#exportResult').hidden = true;
-  $('#exportRunningActions').hidden = false;
-  $('#exportNote').hidden = false;
-  $('#exportTitle').textContent = 'Video wird erstellt…';
-  $('#exportStatus').textContent = 'Vorbereitung…';
-  $('#exportBar').style.width = '0%';
-
   $('#exportNote').textContent = IS_MOBILE
-    ? 'Bitte Bildschirm nicht sperren und die App nicht wechseln, bis der Export fertig ist. Der Export läuft in Echtzeit (so lang wie das Video).'
-    : 'Bitte diesen Tab im Vordergrund lassen, bis der Export fertig ist. Der Export läuft in Echtzeit (so lang wie das Video).';
-  let wakeLock = null;
-  try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) { /* nicht verfügbar */ }
-
+    ? 'Bitte Bildschirm nicht sperren und die App nicht wechseln. Dieser Browser exportiert in Echtzeit (so lang wie das Video).'
+    : 'Bitte diesen Tab im Vordergrund lassen. Dieser Browser exportiert in Echtzeit (so lang wie das Video).';
   manageCache(0, true);
   await Promise.all(state.images.slice(0, 5).map(ensureFull));
-
   const a = getActx();
   await a.resume();
   renderFrame(0);
-
   const stream = canvas.captureStream(S.fps);
   let dest = null;
   if (state.audio) {
@@ -773,44 +874,90 @@ async function startExport() {
   const chunks = [];
   rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
   const stopped = new Promise((r) => { rec.onstop = r; });
-
-  const exp = { cancelled: false, rec, node: null, stopTicker: null };
-  state.exporting = exp;
-  updateControls();
-
-  rec.start(1000);
-  exp.node = dest ? startAudio(0, dest) : null;
-  const t0 = exp.node ? exp.node.startCtx : a.currentTime;
-  const started = performance.now();
-
+  if (IS_IOS) rec.start(); else rec.start(1000);
+  const node = dest ? startAudio(0, dest) : null;
+  const t0 = node ? node.startCtx : a.currentTime;
+  let stopTicker = null;
   await new Promise((resolve) => {
-    exp.stopTicker = makeTicker(S.fps, () => {
+    stopTicker = makeTicker(S.fps, () => {
       if (exp.cancelled) { resolve(); return; }
       const t = Math.max(0, a.currentTime - t0);
       renderFrame(t);
-      state.t = t;
-      updateTime();
-      const prog = clamp(t / tl.total, 0, 1);
-      $('#exportBar').style.width = (prog * 100).toFixed(1) + '%';
-      const elapsed = (performance.now() - started) / 1000;
-      $('#exportStatus').textContent = `${Math.round(prog * 100)} % · ${fmtTime(t)} von ${fmtTime(tl.total)} · ` +
-        `${canvas.width}×${canvas.height} · ${S.fps} fps · ${ext.toUpperCase()} · noch ca. ${fmtTime(tl.total - t)}` +
-        (elapsed > 3 && document.hidden ? ' · ⚠ App/Tab ist im Hintergrund – Video wird unvollständig!' : '');
+      progress(t, clamp(t / tl.total, 0, 1), document.hidden ? '⚠ App/Tab ist im Hintergrund – Video wird unvollständig!' : '');
       if (t >= tl.total + 0.15) resolve();
     });
   });
-  exp.stopTicker();
-  stopAudioNode(exp.node);
+  stopTicker();
+  stopAudioNode(node);
   if (rec.state !== 'inactive') rec.stop();
   await stopped;
   stream.getTracks().forEach((tr) => tr.stop());
+  if (exp.cancelled) return 'cancelled';
+  return { blob: new Blob(chunks, { type: (mime || 'video/webm').split(';')[0] }), ext, label: ext.toUpperCase() };
+}
+
+async function startExport() {
+  const tl = getTimeline();
+  if (!tl.N || state.exporting) return;
+  pause();
+  readSettings();
+  applyResolution();
+
+  $('#exportModal').hidden = false;
+  $('#exportResult').hidden = true;
+  $('#exportRunningActions').hidden = false;
+  $('#exportNote').hidden = false;
+  $('#exportTitle').textContent = 'Video wird erstellt…';
+  $('#exportStatus').textContent = 'Vorbereitung…';
+  $('#exportBar').style.width = '0%';
+  $('#exportNote').textContent = IS_MOBILE
+    ? 'Bitte Bildschirm nicht sperren und die App nicht wechseln, bis der Export fertig ist.'
+    : 'Bitte diesen Tab geöffnet lassen, bis der Export fertig ist.';
+
+  let wakeLock = null;
+  try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) { /* nicht verfügbar */ }
+
+  const exp = { cancelled: false };
+  state.exporting = exp;
+  updateControls();
+  const started = performance.now();
+  const progress = (t, frac, extra = '') => {
+    state.t = t;
+    updateTime();
+    $('#exportBar').style.width = (frac * 100).toFixed(1) + '%';
+    const el = (performance.now() - started) / 1000;
+    const eta = frac > 0.02 ? el / frac - el : NaN;
+    $('#exportStatus').textContent = `${Math.round(frac * 100)} % · ${canvas.width}×${canvas.height} · ${S.fps} fps` +
+      (isFinite(eta) ? ` · noch ca. ${fmtTime(eta)}` : '') + (extra ? ' · ' + extra : '');
+  };
+
+  let result = null;
+  try {
+    result = await exportWebCodecs(tl, exp, progress);
+  } catch (e) {
+    console.warn('WebCodecs-Export fehlgeschlagen, nutze Ersatzweg:', e);
+    result = null;
+  }
+  if (!result && !exp.cancelled) {
+    try {
+      result = await exportRecorder(tl, exp, progress);
+    } catch (e) {
+      console.warn(e);
+      result = null;
+    }
+  }
   if (wakeLock) wakeLock.release().catch(() => {});
   state.exporting = null;
   updateControls();
 
-  if (exp.cancelled) { $('#exportModal').hidden = true; return; }
+  if (exp.cancelled || result === 'cancelled') { $('#exportModal').hidden = true; return; }
+  if (!result) {
+    $('#exportModal').hidden = true;
+    notify('Dieser Browser unterstützt keinen Video-Export. Bitte aktuelles Safari, Chrome oder Edge verwenden.');
+    return;
+  }
 
-  const blob = new Blob(chunks, { type: (mime || 'video/webm').split(';')[0] });
+  const { blob, ext, label } = result;
   const url = URL.createObjectURL(blob);
   const prev = $('#downloadLink').href;
   if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
@@ -822,7 +969,7 @@ async function startExport() {
   setupShare(blob, fileName);
   $('#resultVideo').src = url;
   $('#exportTitle').textContent = '✅ Video fertig!';
-  $('#exportStatus').textContent = `${(blob.size / 1048576).toFixed(1)} MB · ${canvas.width}×${canvas.height} · ${ext.toUpperCase()}`;
+  $('#exportStatus').textContent = `${(blob.size / 1048576).toFixed(1)} MB · ${canvas.width}×${canvas.height} · ${label}`;
   $('#exportBar').style.width = '100%';
   $('#exportResult').hidden = false;
   $('#exportRunningActions').hidden = true;
@@ -880,7 +1027,8 @@ function setupShare(blob, fileName) {
     $('#saveBtn').hidden = false;
     $('#downloadLink').hidden = true;
     $('#saveHint').textContent = IS_IOS
-      ? 'iPhone/iPad: „Video speichern“ antippen und im Menü „Video sichern“ wählen – das Video landet in der Fotos-App.'
+      ? 'iPhone/iPad: „Video speichern“ antippen. In der Claude-App öffnet sich das Teilen-Menü → „Video sichern“ → das Video ist in der Fotos-App. ' +
+        'In Safari landet es stattdessen in der Dateien-App (Downloads): dort das Video öffnen → Teilen ⬆ → „Video sichern“.'
       : IS_ANDROID
         ? 'Android: Das Video wird im Ordner „Download“ gespeichert und erscheint in der Galerie bzw. Google Fotos.'
         : 'Das Video wird in deinem Download-Ordner gespeichert.';
@@ -896,7 +1044,7 @@ function setupShare(blob, fileName) {
   if (IS_IOS) {
     hint = shareFile
       ? 'iPhone/iPad: „In Galerie / Fotos speichern“ antippen und im Menü „Video sichern“ wählen – das Video landet in der Fotos-App.'
-      : 'iPhone/iPad: „Herunterladen“ antippen, dann im Video auf Teilen ⬆ und „Video sichern“.';
+      : 'iPhone/iPad: „Herunterladen“ antippen – das Video liegt dann in der Dateien-App (Downloads). Dort öffnen → Teilen ⬆ → „Video sichern“.';
     if (!blob.type.includes('mp4')) hint += ' Hinweis: Fotos-App benötigt MP4 – Dateiformat auf MP4 stellen.';
   } else if (IS_ANDROID) {
     hint = 'Android: „Herunterladen“ speichert das Video im Ordner „Download“ – es erscheint dann in der Galerie bzw. Google Fotos.' +

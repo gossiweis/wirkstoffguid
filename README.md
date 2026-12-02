@@ -52,8 +52,15 @@ deine Bilder und deine Musik verlassen nie deinen Computer.
 
 ## Hinweise
 
-- Der Export läuft in **Echtzeit** (ein 4-Minuten-Video braucht ca. 4 Minuten).
-  Den Tab währenddessen im Vordergrund lassen bzw. auf dem Handy Bildschirm nicht sperren und die App nicht wechseln.
-- MP4 mit H.264 erzeugen Chrome, Edge und Safari (iPhone/iPad); Firefox speichert als WebM.
+- Der Export erzeugt eine **Standard-MP4 (H.264 + AAC)** mit dem Dateiaufbau von Kamera-Videos – dieses Format
+  nimmt die iPhone-Fotos-App („Video sichern“) an. Er läuft meist schneller als das Video lang ist.
+  Browser ohne WebCodecs nutzen einen Ersatzweg in Echtzeit (dann Tab im Vordergrund lassen bzw.
+  auf dem Handy Bildschirm nicht sperren).
+- **iPhone – Video in die Fotos-App:** In der Claude-App „Video speichern“ → „Video sichern“.
+  In Safari landet die Datei in der Dateien-App (Downloads): dort öffnen → Teilen ⬆ → „Video sichern“.
 - HEIC-Fotos (iPhone) werden von den meisten Browsern nicht gelesen – vorher in JPG umwandeln
   oder am iPhone „Kamera → Formate → Maximale Kompatibilität“ einstellen.
+
+## Drittanbieter
+
+- [mp4-muxer](https://github.com/Vanilagy/mp4-muxer) 5.2.1 (MIT-Lizenz, siehe `vendor/mp4-muxer.LICENSE`)
