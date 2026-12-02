@@ -53,6 +53,6 @@ deine Bilder und deine Musik verlassen nie deinen Computer.
 
 - Der Export läuft in **Echtzeit** (ein 4-Minuten-Video braucht ca. 4 Minuten).
   Den Tab währenddessen im Vordergrund lassen bzw. auf dem Handy Bildschirm nicht sperren und die App nicht wechseln.
-- MP4 mit H.264 wird von Chrome/Edge erzeugt; andere Browser speichern als WebM.
+- MP4 mit H.264 erzeugen Chrome, Edge und Safari (iPhone/iPad); Firefox speichert als WebM.
 - HEIC-Fotos (iPhone) werden von den meisten Browsern nicht gelesen – vorher in JPG umwandeln
   oder am iPhone „Kamera → Formate → Maximale Kompatibilität“ einstellen.
