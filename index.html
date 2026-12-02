@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diashow Studio – Bilder + Musik zu Video</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo">▶</span> Diashow Studio</div>
+  <div class="top-info" id="topInfo">Keine Bilder geladen</div>
+  <button class="btn primary" id="exportBtn" disabled>Video exportieren</button>
+</header>
+
+<main class="layout">
+  <!-- ============ LINKES PANEL ============ -->
+  <aside class="panel">
+    <section>
+      <h3>1 · Medien</h3>
+      <label class="drop" id="imgDrop">
+        <input type="file" id="imgInput" accept="image/*" multiple hidden>
+        <strong>Bilder hinzufügen</strong>
+        <span>Klicken oder Dateien hierher ziehen (beliebig viele)</span>
+      </label>
+      <label class="drop small" id="audioDrop">
+        <input type="file" id="audioInput" accept="audio/*,.mp3" hidden>
+        <strong id="audioLabel">MP3 / Musik wählen</strong>
+        <span id="audioMeta">optional – Video wird an Musiklänge angepasst</span>
+      </label>
+      <canvas id="wave" class="wave" width="600" height="70" hidden></canvas>
+      <button class="btn ghost tiny" id="removeAudio" hidden>Musik entfernen</button>
+    </section>
+
+    <section>
+      <h3>2 · Format</h3>
+      <div class="row">
+        <label>Auflösung
+          <select id="resolution">
+            <option value="1280x720">HD 720p (16:9)</option>
+            <option value="1920x1080" selected>Full HD 1080p (16:9)</option>
+            <option value="2560x1440">QHD 1440p (16:9)</option>
+            <option value="3840x2160">4K UHD (16:9)</option>
+            <option value="1080x1920">Hochformat 9:16 (Reels/TikTok)</option>
+            <option value="1080x1080">Quadrat 1:1 (Instagram)</option>
+            <option value="1080x1350">Portrait 4:5</option>
+          </select>
+        </label>
+      </div>
+      <div class="row two">
+        <label>Bildrate
+          <select id="fps">
+            <option value="25">25 fps</option>
+            <option value="30" selected>30 fps</option>
+            <option value="60">60 fps</option>
+          </select>
+        </label>
+        <label>Qualität
+          <select id="quality">
+            <option value="0.1">Standard</option>
+            <option value="0.2" selected>Hoch</option>
+            <option value="0.35">Sehr hoch</option>
+          </select>
+        </label>
+      </div>
+      <div class="row">
+        <label>Dateiformat
+          <select id="container">
+            <option value="mp4" selected>MP4 (H.264) – falls Browser unterstützt</option>
+            <option value="webm">WebM (VP9)</option>
+          </select>
+        </label>
+      </div>
+    </section>
+
+    <section>
+      <h3>3 · Timing &amp; Übergänge</h3>
+      <div class="row">
+        <label>Bilddauer
+          <select id="durationMode">
+            <option value="audio" selected>Automatisch an Musiklänge anpassen</option>
+            <option value="fixed">Feste Dauer pro Bild</option>
+          </select>
+        </label>
+      </div>
+      <div class="row" id="fixedRow">
+        <label>Sekunden pro Bild <output id="fixedDurationOut"></output>
+          <input type="range" id="fixedDuration" min="1" max="15" step="0.5" value="4">
+        </label>
+      </div>
+      <div class="row">
+        <label>Übergang
+          <select id="transition">
+            <option value="fade" selected>Weiche Überblendung</option>
+            <option value="black">Über Schwarz blenden</option>
+            <option value="white">Über Weiß blenden</option>
+            <option value="slide">Schieben</option>
+            <option value="zoom">Zoom-Blende</option>
+            <option value="wipe">Wischen</option>
+            <option value="circle">Kreis-Öffnung</option>
+            <option value="random">Zufällig gemischt</option>
+            <option value="none">Harter Schnitt</option>
+          </select>
+        </label>
+      </div>
+      <div class="row">
+        <label>Übergangsdauer <output id="transDurOut"></output>
+          <input type="range" id="transDur" min="0.2" max="3" step="0.1" value="1">
+        </label>
+      </div>
+    </section>
+
+    <section>
+      <h3>4 · Look</h3>
+      <div class="row">
+        <label>Bildeinpassung
+          <select id="fitMode">
+            <option value="cover" selected>Bildschirm füllen (zuschneiden)</option>
+            <option value="contain">Ganzes Bild + unscharfer Hintergrund</option>
+          </select>
+        </label>
+      </div>
+      <div class="row check"><label><input type="checkbox" id="kenBurns" checked> Ken-Burns-Effekt (Zoom &amp; Schwenk)</label></div>
+      <div class="row">
+        <label>Bewegungsstärke <output id="kbStrengthOut"></output>
+          <input type="range" id="kbStrength" min="3" max="30" step="1" value="12">
+        </label>
+      </div>
+      <div class="row">
+        <label>Farblook
+          <select id="grade">
+            <option value="none">Original</option>
+            <option value="cinema" selected>Kino (Teal &amp; Orange)</option>
+            <option value="warm">Warm</option>
+            <option value="cool">Kühl</option>
+            <option value="vintage">Vintage</option>
+            <option value="bw">Schwarz-Weiß</option>
+          </select>
+        </label>
+      </div>
+      <div class="row check"><label><input type="checkbox" id="vignette" checked> Vignette</label></div>
+      <div class="row check"><label><input type="checkbox" id="letterbox"> Kino-Balken (2.39:1)</label></div>
+      <div class="row check"><label><input type="checkbox" id="fadeEdges" checked> Aus/in Schwarz am Anfang &amp; Ende</label></div>
+    </section>
+
+    <section>
+      <h3>5 · Titel &amp; Abspann</h3>
+      <div class="row"><label>Titel<input type="text" id="introTitle" placeholder="z. B. Unser Sommer 2026"></label></div>
+      <div class="row"><label>Untertitel<input type="text" id="introSub" placeholder="z. B. Italien · Juli"></label></div>
+      <div class="row"><label>Abspann<input type="text" id="outroText" placeholder="z. B. Danke fürs Zuschauen"></label></div>
+      <div class="row two">
+        <label>Schrift
+          <select id="font">
+            <option value="'Helvetica Neue', Helvetica, Arial, sans-serif">Modern</option>
+            <option value="Georgia, 'Times New Roman', serif" selected>Elegant</option>
+            <option value="'Trebuchet MS', 'Segoe UI', sans-serif">Freundlich</option>
+            <option value="Impact, 'Arial Black', sans-serif">Kräftig</option>
+            <option value="'Courier New', monospace">Schreibmaschine</option>
+          </select>
+        </label>
+        <label>Farbe<input type="color" id="textColor" value="#ffffff"></label>
+      </div>
+    </section>
+
+    <section>
+      <h3>6 · Audio</h3>
+      <div class="row two">
+        <label>Einblenden (s)<input type="number" id="audioFadeIn" min="0" max="10" step="0.5" value="1.5"></label>
+        <label>Ausblenden (s)<input type="number" id="audioFadeOut" min="0" max="15" step="0.5" value="3"></label>
+      </div>
+    </section>
+  </aside>
+
+  <!-- ============ MITTE ============ -->
+  <section class="center">
+    <div class="stage" id="stage">
+      <canvas id="canvas" width="1920" height="1080"></canvas>
+      <div class="empty" id="emptyHint">
+        <div class="empty-icon">🎞️</div>
+        <p><strong>Bilder und MP3 hier hineinziehen</strong></p>
+        <p>Das Video wird automatisch mit Übergängen, Bewegung und Musik erstellt.</p>
+      </div>
+    </div>
+
+    <div class="transport">
+      <button class="btn round" id="playBtn" title="Abspielen / Pause (Leertaste)" disabled>▶</button>
+      <span class="time" id="timeLabel">0:00 / 0:00</span>
+      <input type="range" id="scrub" min="0" max="1000" value="0" step="1" disabled>
+    </div>
+
+    <div class="tl-head">
+      <h3>Bilder <span id="imgCount" class="badge">0</span></h3>
+      <div class="tl-tools">
+        <button class="btn ghost tiny" id="sortName">Nach Name sortieren</button>
+        <button class="btn ghost tiny" id="sortDate">Nach Datum</button>
+        <button class="btn ghost tiny" id="reverse">Umkehren</button>
+        <button class="btn ghost tiny" id="shuffle">Mischen</button>
+        <button class="btn ghost tiny danger" id="clearAll">Alle entfernen</button>
+      </div>
+    </div>
+    <p class="hint">Tipp: Bilder per Drag &amp; Drop umsortieren · Klick springt zur Stelle im Video</p>
+    <div class="grid" id="grid"></div>
+  </section>
+</main>
+
+<!-- Lade-Overlay -->
+<div class="overlay" id="loader" hidden>
+  <div class="box">
+    <div class="spinner"></div>
+    <p id="loaderText">Lade…</p>
+    <div class="bar"><div id="loaderBar"></div></div>
+  </div>
+</div>
+
+<!-- Export-Dialog -->
+<div class="overlay" id="exportModal" hidden>
+  <div class="box wide">
+    <h2 id="exportTitle">Video wird erstellt…</h2>
+    <p id="exportStatus" class="muted"></p>
+    <div class="bar big"><div id="exportBar"></div></div>
+    <p class="muted small" id="exportNote">Bitte diesen Tab im Vordergrund lassen, bis der Export fertig ist. Der Export läuft in Echtzeit (so lang wie das Video).</p>
+    <div id="exportResult" hidden>
+      <video id="resultVideo" controls playsinline></video>
+      <div class="actions">
+        <a class="btn primary" id="downloadLink" download>⬇ Video herunterladen</a>
+        <button class="btn ghost" id="closeExport">Schließen</button>
+      </div>
+    </div>
+    <div class="actions" id="exportRunningActions">
+      <button class="btn ghost danger" id="cancelExport">Abbrechen</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
