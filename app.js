@@ -177,7 +177,7 @@ async function addImages(fileList) {
   await Promise.all(Array.from({ length: 4 }, worker));
   state.images.push(...results.filter(Boolean));
   hideLoader();
-  if (failed) alert(`${failed} Datei(en) konnten nicht gelesen werden (z. B. HEIC wird von vielen Browsern nicht unterstützt).`);
+  if (failed) notify(`${failed} Datei(en) konnten nicht gelesen werden (z. B. HEIC wird von vielen Browsern nicht unterstützt).`);
   afterImagesChanged();
 }
 
@@ -261,7 +261,7 @@ async function loadAudio(file) {
     $('#wave').hidden = false;
     $('#removeAudio').hidden = false;
   } catch (e) {
-    alert('Die Audiodatei konnte nicht gelesen werden: ' + e.message);
+    notify('Die Audiodatei konnte nicht gelesen werden: ' + e.message);
   }
   hideLoader();
   onSettingsChange();
@@ -701,7 +701,7 @@ async function startExport() {
   const tl = getTimeline();
   if (!tl.N) return;
   if (!window.MediaRecorder || !canvas.captureStream) {
-    alert('Dieser Browser unterstützt keinen Video-Export. Bitte aktuelles Chrome, Edge oder Firefox verwenden.');
+    notify('Dieser Browser unterstützt keinen Video-Export. Bitte aktuelles Chrome, Edge oder Firefox verwenden.');
     return;
   }
   pause();
@@ -804,13 +804,65 @@ async function startExport() {
   $('#exportNote').hidden = true;
 }
 
+/* ---------------------------------------------------------------- Meldungen */
+let notifyTimer = null;
+function notify(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(notifyTimer);
+  notifyTimer = setTimeout(() => { el.hidden = true; }, 7000);
+}
+
 /* ---------------------------------------------------------------- In Galerie speichern */
 let shareFile = null;
+let exportBlob = null;
+let exportName = '';
+// Läuft die App als Claude-Artefakt, wird über die Download-Funktion von Claude gespeichert
+let downloadsApi = null;
+try {
+  if (window.claude && typeof window.claude.use === 'function') {
+    window.claude.use('downloads').then((d) => { downloadsApi = d; }).catch(() => {});
+  }
+} catch (e) { /* kein Artefakt */ }
+
+async function saveViaClaude() {
+  if (!downloadsApi || !exportBlob) return;
+  const btn = $('#saveBtn');
+  btn.disabled = true;
+  try {
+    await downloadsApi.save({ filename: exportName, data: exportBlob });
+    $('#saveHint').textContent = '✅ Gespeichert. ' + $('#saveHint').textContent;
+  } catch (e) {
+    const code = e && e.code;
+    if (code === 'declined') { /* Nutzer hat abgebrochen */ }
+    else if (code === 'host_unavailable') notify('Diese App kann hier keine Dateien speichern. Bitte das Artefakt im Browser (claude.ai) öffnen.');
+    else if (code === 'rate_limited') notify('Bitte einen Moment warten und erneut tippen.');
+    else notify('Speichern nicht möglich (' + (code || e.message || 'unbekannt') + ').');
+  } finally {
+    btn.disabled = false;
+  }
+}
 
 function setupShare(blob, fileName) {
   shareFile = null;
+  exportBlob = blob;
+  exportName = fileName;
   const btn = $('#shareBtn');
   btn.hidden = true;
+  if (downloadsApi) {
+    // Artefakt-Modus: ein Speichern-Knopf über Claude
+    $('#saveBtn').hidden = false;
+    $('#downloadLink').hidden = true;
+    $('#saveHint').textContent = IS_IOS
+      ? 'iPhone/iPad: „Video speichern“ antippen und im Menü „Video sichern“ wählen – das Video landet in der Fotos-App.'
+      : IS_ANDROID
+        ? 'Android: Das Video wird im Ordner „Download“ gespeichert und erscheint in der Galerie bzw. Google Fotos.'
+        : 'Das Video wird in deinem Download-Ordner gespeichert.';
+    return;
+  }
+  $('#saveBtn').hidden = true;
+  $('#downloadLink').hidden = false;
   try {
     const f = new File([blob], fileName, { type: blob.type });
     if (navigator.canShare && navigator.canShare({ files: [f] })) { shareFile = f; btn.hidden = false; }
@@ -833,7 +885,7 @@ async function shareVideo() {
   try {
     await navigator.share({ files: [shareFile], title: shareFile.name });
   } catch (e) {
-    if (e.name !== 'AbortError') alert('Teilen nicht möglich: ' + e.message + '\nBitte „Herunterladen“ verwenden.');
+    if (e.name !== 'AbortError') notify('Teilen nicht möglich: ' + e.message + '\nBitte „Herunterladen“ verwenden.');
   }
 }
 
@@ -1065,8 +1117,18 @@ function init() {
     const arr = state.images;
     for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; }
   }));
+  let clearArmed = null;
   $('#clearAll').addEventListener('click', () => {
-    if (!state.images.length || !confirm('Alle Bilder entfernen?')) return;
+    const btn = $('#clearAll');
+    if (!state.images.length) return;
+    if (!clearArmed) {
+      // Zweimal tippen statt confirm() (funktioniert auch im eingebetteten Rahmen)
+      btn.textContent = 'Wirklich alle entfernen?';
+      clearArmed = setTimeout(() => { btn.textContent = 'Alle entfernen'; clearArmed = null; }, 3000);
+      return;
+    }
+    clearTimeout(clearArmed); clearArmed = null;
+    btn.textContent = 'Alle entfernen';
     reorder(() => { purgeCache(); state.images = []; state.t = 0; });
   });
 
@@ -1078,6 +1140,7 @@ function init() {
   });
 
   $('#shareBtn').addEventListener('click', shareVideo);
+  $('#saveBtn').addEventListener('click', saveViaClaude);
   $('#mbImages').addEventListener('click', () => $('#imgInput').click());
   $('#mbAudio').addEventListener('click', () => $('#audioInput').click());
   $('#mbPlay').addEventListener('click', () => (state.playing ? pause() : play()));

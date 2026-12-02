@@ -240,6 +240,7 @@
     <div id="exportResult" hidden>
       <video id="resultVideo" controls playsinline></video>
       <div class="actions">
+        <button class="btn primary" id="saveBtn" hidden>⬇ Video speichern</button>
         <button class="btn primary" id="shareBtn" hidden>📱 In Galerie / Fotos speichern</button>
         <a class="btn" id="downloadLink" download>⬇ Herunterladen</a>
         <button class="btn ghost" id="closeExport">Schließen</button>
@@ -251,6 +252,8 @@
     </div>
   </div>
 </div>
+
+<div class="toast" id="toast" hidden></div>
 
 <script src="app.js"></script>
 </body>
