@@ -65,7 +65,7 @@ input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
 .center { overflow-y: auto; padding: 18px 22px; display: flex; flex-direction: column; min-width: 0; }
 .stage { position: relative; background: #000; border-radius: 12px; overflow: hidden;
   display: grid; place-items: center; height: min(56vh, 620px); min-height: 220px; flex-shrink: 0; border: 1px solid var(--line); }
-.stage canvas { max-width: 100%; max-height: 100%; display: block; }
+.stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
 .empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
   color: var(--muted); text-align: center; padding: 20px; pointer-events: none; }
 .empty p { margin: 4px 0; }
@@ -142,7 +142,6 @@ input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
   .center { order: 1; padding: 10px 12px; overflow: visible; }
   .panel { order: 2; border-right: 0; border-top: 1px solid var(--line); overflow: visible; padding: 4px 14px 20px; }
   .stage { height: auto; aspect-ratio: var(--stage-ar, 16 / 9); max-height: 62vh; min-height: 0; margin: 0 auto; width: 100%; }
-  .stage canvas { width: 100%; height: 100%; object-fit: contain; }
   .transport { margin: 10px 0 12px; gap: 10px; }
   .transport .btn.round { width: 40px; height: 40px; }
   .time { min-width: 0; font-size: 12px; }

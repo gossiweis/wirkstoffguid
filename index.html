@@ -43,15 +43,18 @@
     <section id="settingsStart">
       <h3>2 · Format</h3>
       <div class="row">
-        <label>Auflösung
+        <label>Videoformat
           <select id="resolution">
+            <option value="auto" selected>Automatisch – passend zu meinen Bildern</option>
             <option value="1280x720">HD 720p (16:9)</option>
-            <option value="1920x1080" selected>Full HD 1080p (16:9)</option>
+            <option value="1920x1080">Full HD 1080p (16:9)</option>
             <option value="2560x1440">QHD 1440p (16:9)</option>
             <option value="3840x2160">4K UHD (16:9)</option>
             <option value="1080x1920">Hochformat 9:16 (Reels/TikTok)</option>
             <option value="1080x1080">Quadrat 1:1 (Instagram)</option>
             <option value="1080x1350">Portrait 4:5</option>
+            <option value="1440x1080">Klassisch 4:3 (Kamera-Fotos quer)</option>
+            <option value="1080x1440">Klassisch 3:4 (Kamera-Fotos hoch)</option>
           </select>
         </label>
       </div>
@@ -123,8 +126,8 @@
       <div class="row">
         <label>Bildeinpassung
           <select id="fitMode">
-            <option value="cover" selected>Bildschirm füllen (zuschneiden)</option>
-            <option value="contain">Ganzes Bild + unscharfer Hintergrund</option>
+            <option value="contain" selected>Ganzes Bild immer sichtbar (empfohlen)</option>
+            <option value="cover">Bildschirm füllen – schneidet Ränder ab</option>
           </select>
         </label>
       </div>

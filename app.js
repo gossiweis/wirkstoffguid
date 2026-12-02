@@ -23,7 +23,7 @@ const SETTING_IDS = ['resolution', 'fps', 'quality', 'container', 'durationMode'
   'transition', 'transDur', 'fitMode', 'kenBurns', 'kbStrength', 'grade', 'vignette', 'letterbox',
   'fadeEdges', 'introTitle', 'introSub', 'outroText', 'font', 'textColor', 'audioFadeIn', 'audioFadeOut'];
 const S = {};
-const STORE_KEY = 'diashow-studio-settings';
+const STORE_KEY = 'diashow-studio-settings-v2'; // v2: neue Standards (Format automatisch, ganze Bilder)
 
 function readSettings() {
   for (const id of SETTING_IDS) {
@@ -47,11 +47,6 @@ const IS_MOBILE = IS_IOS || IS_ANDROID || matchMedia('(max-width: 860px)').match
 function loadStoredSettings() {
   try {
     const raw = localStorage.getItem(STORE_KEY);
-    if (!raw && IS_MOBILE) {
-      // Erster Start auf dem Handy: Hochformat-Video, ganze Bilder zeigen
-      $('#resolution').value = '1080x1920';
-      $('#fitMode').value = 'contain';
-    }
     const saved = JSON.parse(raw || '{}');
     for (const id of SETTING_IDS) {
       if (!(id in saved)) continue;
@@ -71,8 +66,34 @@ function onSettingsChange() {
   if (!state.playing) renderFrame(state.t);
 }
 
+/** Wählt das Videoformat, das am besten zu den meisten Bildern passt. */
+const AUTO_FORMATS = [
+  { w: 1920, h: 1080, name: '16:9 Querformat' },
+  { w: 1440, h: 1080, name: '4:3 Querformat' },
+  { w: 1080, h: 1080, name: '1:1 Quadrat' },
+  { w: 1080, h: 1440, name: '3:4 Hochformat' },
+  { w: 1080, h: 1920, name: '9:16 Hochformat' },
+];
+function autoFormat() {
+  if (!state.images.length) return AUTO_FORMATS[0];
+  // Format mit dem geringsten Flächenverlust über alle Bilder
+  let best = AUTO_FORMATS[0], bestScore = Infinity;
+  for (const f of AUTO_FORMATS) {
+    const far = f.w / f.h;
+    let score = 0;
+    for (const img of state.images) {
+      const r = img.ar / far;
+      score += 1 - Math.min(r, 1 / r); // Anteil leerer Fläche bei ganz sichtbarem Bild
+    }
+    if (score < bestScore - 1e-9) { bestScore = score; best = f; }
+  }
+  return best;
+}
+
 function applyResolution() {
-  const [w, h] = S.resolution.split('x').map(Number);
+  const [w, h] = S.resolution === 'auto'
+    ? (({ w, h }) => [w, h])(autoFormat())
+    : S.resolution.split('x').map(Number);
   if (canvas.width !== w || canvas.height !== h) {
     canvas.width = w;
     canvas.height = h;
@@ -399,10 +420,14 @@ function drawImageAt(i, t, tl, alpha = 1, tf = null) {
     ctx.translate(-W / 2, -H / 2);
   }
   let dw, dh, x, y;
-  if (S.fitMode === 'contain') {
+  if (S.fitMode !== 'cover') {
+    // Ganzes Bild immer sichtbar: Zoom bewegt sich zwischen (1 - 0,6·Stärke) und 1, nie darüber
     drawCover(ctx, img.blurBg, W / H, W, H, 1 + 0.06 * k);
-    if (img.ar > W / H) { dw = W * s; dh = dw / img.ar; } else { dh = H * s; dw = dh * img.ar; }
-    x = (W - dw) / 2; y = (H - dh) / 2;
+    const st = S.kbStrength / 100;
+    const ss = S.kenBurns ? 1 - 0.6 * (st - (s - 1)) : 1;
+    if (img.ar > W / H) { dw = W * ss; dh = dw / img.ar; } else { dh = H * ss; dw = dh * img.ar; }
+    x = (W - dw) / 2 + px * (W - dw) / 4;
+    y = (H - dh) / 2 + py * (H - dh) / 4;
   } else {
     if (img.ar > W / H) { dh = H * s; dw = dh * img.ar; } else { dw = W * s; dh = dw / img.ar; }
     x = (W - dw) / 2 + px * (dw - W) / 2;
@@ -910,7 +935,14 @@ function renderGrid() {
     el.title = img.name;
     const c = document.createElement('canvas');
     c.width = 192; c.height = 120;
-    drawCover(c.getContext('2d'), img.thumb, img.ar, c.width, c.height);
+    {
+      const g = c.getContext('2d');
+      g.fillStyle = '#0b0d11';
+      g.fillRect(0, 0, c.width, c.height);
+      let tw = c.width, th = tw / img.ar;
+      if (th > c.height) { th = c.height; tw = th * img.ar; }
+      g.drawImage(img.thumb, (c.width - tw) / 2, (c.height - th) / 2, tw, th);
+    }
     const num = document.createElement('span');
     num.className = 'num'; num.textContent = i + 1;
     const del = document.createElement('button');
@@ -999,6 +1031,7 @@ function setupGridEvents() {
 }
 
 function afterImagesChanged() {
+  applyResolution(); // bei "Automatisch" Format an die Bilder anpassen
   lastCacheIdx = -1;
   renderGrid();
   const tl = getTimeline();
@@ -1017,6 +1050,7 @@ function updateInfo() {
     $('#topInfo').textContent = state.audio ? 'Musik geladen – jetzt Bilder hinzufügen' : 'Keine Bilder geladen';
   } else {
     let txt = `${tl.N} Bilder · ${tl.D.toFixed(2)} s pro Bild · Gesamtlänge ${fmtTime(tl.total)}`;
+    if (S.resolution === 'auto') txt += ` · Format: ${autoFormat().name} (automatisch)`;
     if (state.audio && S.durationMode === 'fixed' && tl.total > state.audio.buffer.duration + 0.5) txt += ' · ⚠ Video länger als Musik';
     if (tl.D < 1.2) txt += ' · ⚠ sehr kurze Bilddauer';
     $('#topInfo').textContent = txt;

@@ -16,7 +16,6 @@ deine Bilder und deine Musik verlassen nie deinen Computer.
 - Bedienleiste unten: **Bilder**, **Musik**, **Vorschau**, **Stil**, **Video** (Export)
 - Bilder direkt aus der Galerie auswählen (Mehrfachauswahl, 100+ Bilder)
 - Reihenfolge mit ◀ ▶ auf jedem Bild ändern
-- Beim ersten Start voreingestellt: Hochformat 9:16 und ganze Bilder mit unscharfem Hintergrund
 - Bildschirm bleibt während des Exports automatisch an
 - **In Galerie speichern:**
   - *iPhone/iPad:* „In Galerie / Fotos speichern“ → im Menü **„Video sichern“** → Video ist in der Fotos-App
@@ -37,11 +36,13 @@ deine Bilder und deine Musik verlassen nie deinen Computer.
 
 ## Funktionen
 
-- Auflösungen: 720p, 1080p, 1440p, 4K, Hochformat 9:16 (Reels/TikTok), Quadrat 1:1, 4:5
+- **Videoformat automatisch passend zu den Bildern** (16:9, 4:3, 1:1, 3:4 oder 9:16 – je nachdem,
+  wobei am wenigsten Fläche verloren geht). Manuell auch: 720p, 1080p, 1440p, 4K, 9:16, 1:1, 4:5, 4:3, 3:4
+- **Jedes Bild ist immer vollständig sichtbar** – nichts wird abgeschnitten; freie Fläche füllt ein
+  unscharfer Hintergrund aus demselben Bild. (Optional: „Bildschirm füllen“, schneidet Ränder ab.)
 - 25 / 30 / 60 fps, drei Qualitätsstufen (Bitrate)
 - Übergänge: Überblendung, über Schwarz/Weiß, Schieben, Zoom, Wischen, Kreis, zufällig gemischt
-- Ken-Burns-Effekt (sanfter Zoom & Schwenk, für jedes Bild anders)
-- Einpassung: Bild füllend oder ganzes Bild mit unscharfem Hintergrund (ideal für Hochformat-Fotos)
+- Ken-Burns-Effekt (sanfter Zoom & Schwenk, für jedes Bild anders – bleibt innerhalb des Bildes)
 - Farblooks: Kino (Teal & Orange), Warm, Kühl, Vintage, Schwarz-Weiß
 - Vignette, Kino-Balken, Ab-/Aufblende aus Schwarz
 - Animierter Titel, Untertitel und Abspann mit Schriftwahl
