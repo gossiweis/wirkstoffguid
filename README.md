@@ -5,7 +5,23 @@ deine Bilder und deine Musik verlassen nie deinen Computer.
 
 ## Starten
 
-`index.html` im Browser öffnen (empfohlen: aktuelles **Chrome** oder **Edge**, ebenfalls möglich: Firefox).
+- **PC:** `index.html` im Browser öffnen (empfohlen: aktuelles **Chrome** oder **Edge**, ebenfalls möglich: Firefox).
+- **Handy:** Die App muss über eine Webadresse (https) erreichbar sein, z. B. über GitHub Pages.
+  Dann die Seite im Handy-Browser öffnen und **„Zum Home-Bildschirm“** wählen –
+  sie verhält sich danach wie eine App (eigenes Icon, Vollbild, funktioniert auch offline).
+  Empfohlen: iPhone/iPad mit Safari (iOS 16.4+), Android mit Chrome.
+
+## Handyversion
+
+- Bedienleiste unten: **Bilder**, **Musik**, **Vorschau**, **Stil**, **Video** (Export)
+- Bilder direkt aus der Galerie auswählen (Mehrfachauswahl, 100+ Bilder)
+- Reihenfolge mit ◀ ▶ auf jedem Bild ändern
+- Beim ersten Start voreingestellt: Hochformat 9:16 und ganze Bilder mit unscharfem Hintergrund
+- Bildschirm bleibt während des Exports automatisch an
+- **In Galerie speichern:**
+  - *iPhone/iPad:* „In Galerie / Fotos speichern“ → im Menü **„Video sichern“** → Video ist in der Fotos-App
+  - *Android:* „Herunterladen“ → Video erscheint in der Galerie / Google Fotos (Ordner „Download“),
+    oder „In Galerie / Fotos speichern“ → Google Fotos / Galerie wählen
 
 ## So funktioniert's
 
@@ -36,7 +52,7 @@ deine Bilder und deine Musik verlassen nie deinen Computer.
 ## Hinweise
 
 - Der Export läuft in **Echtzeit** (ein 4-Minuten-Video braucht ca. 4 Minuten).
-  Den Tab währenddessen im Vordergrund lassen.
+  Den Tab währenddessen im Vordergrund lassen bzw. auf dem Handy Bildschirm nicht sperren und die App nicht wechseln.
 - MP4 mit H.264 wird von Chrome/Edge erzeugt; andere Browser speichern als WebM.
 - HEIC-Fotos (iPhone) werden von den meisten Browsern nicht gelesen – vorher in JPG umwandeln
   oder am iPhone „Kamera → Formate → Maximale Kompatibilität“ einstellen.

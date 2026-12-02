@@ -40,9 +40,19 @@ function readSettings() {
   $('#fixedRow').hidden = S.durationMode !== 'fixed' && !!state.audio;
 }
 
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const IS_ANDROID = /Android/i.test(navigator.userAgent);
+const IS_MOBILE = IS_IOS || IS_ANDROID || matchMedia('(max-width: 860px)').matches;
+
 function loadStoredSettings() {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
+    const raw = localStorage.getItem(STORE_KEY);
+    if (!raw && IS_MOBILE) {
+      // Erster Start auf dem Handy: Hochformat-Video, ganze Bilder zeigen
+      $('#resolution').value = '1080x1920';
+      $('#fitMode').value = 'contain';
+    }
+    const saved = JSON.parse(raw || '{}');
     for (const id of SETTING_IDS) {
       if (!(id in saved)) continue;
       const el = $('#' + id);
@@ -66,6 +76,7 @@ function applyResolution() {
   if (canvas.width !== w || canvas.height !== h) {
     canvas.width = w;
     canvas.height = h;
+    document.documentElement.style.setProperty('--stage-ar', `${w} / ${h}`);
     vignetteCache = null;
     purgeCache();
     state.images.forEach(makeBlurBg);
@@ -101,7 +112,15 @@ async function decode(file, w, h) {
   try {
     const opts = { resizeWidth: w, resizeQuality: 'high' };
     if (h) opts.resizeHeight = h;
-    return await createImageBitmap(file, opts);
+    const bmp = await createImageBitmap(file, opts);
+    if (Math.abs(bmp.width - w) <= 2) return bmp;
+    // Browser hat die Größenangabe ignoriert -> selbst verkleinern
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h || Math.round(w * bmp.height / bmp.width);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close();
+    return c;
   } catch (e) {
     // Fallback (z. B. ältere Safari-Versionen)
     const url = URL.createObjectURL(file);
@@ -616,6 +635,7 @@ async function play() {
   state.play = { ctxTime: node ? node.startCtx : a.currentTime, t: state.t, node };
   state.playing = true;
   $('#playBtn').textContent = '❚❚';
+  $('#mbPlay').firstElementChild.textContent = '❚❚';
   requestAnimationFrame(loop);
 }
 
@@ -625,6 +645,7 @@ function pause() {
   if (state.play) stopAudioNode(state.play.node);
   state.play = null;
   $('#playBtn').textContent = '▶';
+  $('#mbPlay').firstElementChild.textContent = '▶';
 }
 
 function currentPlayTime() {
@@ -698,6 +719,12 @@ async function startExport() {
   $('#exportStatus').textContent = 'Vorbereitung…';
   $('#exportBar').style.width = '0%';
 
+  $('#exportNote').textContent = IS_MOBILE
+    ? 'Bitte Bildschirm nicht sperren und die App nicht wechseln, bis der Export fertig ist. Der Export läuft in Echtzeit (so lang wie das Video).'
+    : 'Bitte diesen Tab im Vordergrund lassen, bis der Export fertig ist. Der Export läuft in Echtzeit (so lang wie das Video).';
+  let wakeLock = null;
+  try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) { /* nicht verfügbar */ }
+
   manageCache(0, true);
   await Promise.all(state.images.slice(0, 5).map(ensureFull));
 
@@ -743,7 +770,7 @@ async function startExport() {
       const elapsed = (performance.now() - started) / 1000;
       $('#exportStatus').textContent = `${Math.round(prog * 100)} % · ${fmtTime(t)} von ${fmtTime(tl.total)} · ` +
         `${canvas.width}×${canvas.height} · ${S.fps} fps · ${ext.toUpperCase()} · noch ca. ${fmtTime(tl.total - t)}` +
-        (elapsed > 3 && document.hidden ? ' · ⚠ Tab ist im Hintergrund!' : '');
+        (elapsed > 3 && document.hidden ? ' · ⚠ App/Tab ist im Hintergrund – Video wird unvollständig!' : '');
       if (t >= tl.total + 0.15) resolve();
     });
   });
@@ -752,6 +779,7 @@ async function startExport() {
   if (rec.state !== 'inactive') rec.stop();
   await stopped;
   stream.getTracks().forEach((tr) => tr.stop());
+  if (wakeLock) wakeLock.release().catch(() => {});
   state.exporting = null;
   updateControls();
 
@@ -763,8 +791,10 @@ async function startExport() {
   if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
   const date = new Date().toISOString().slice(0, 10);
   const base = (S.introTitle || 'diashow').replace(/[^\wäöüÄÖÜß\- ]+/g, '').trim().replace(/\s+/g, '_') || 'diashow';
+  const fileName = `${base}_${date}.${ext}`;
   $('#downloadLink').href = url;
-  $('#downloadLink').download = `${base}_${date}.${ext}`;
+  $('#downloadLink').download = fileName;
+  setupShare(blob, fileName);
   $('#resultVideo').src = url;
   $('#exportTitle').textContent = '✅ Video fertig!';
   $('#exportStatus').textContent = `${(blob.size / 1048576).toFixed(1)} MB · ${canvas.width}×${canvas.height} · ${ext.toUpperCase()}`;
@@ -772,6 +802,39 @@ async function startExport() {
   $('#exportResult').hidden = false;
   $('#exportRunningActions').hidden = true;
   $('#exportNote').hidden = true;
+}
+
+/* ---------------------------------------------------------------- In Galerie speichern */
+let shareFile = null;
+
+function setupShare(blob, fileName) {
+  shareFile = null;
+  const btn = $('#shareBtn');
+  btn.hidden = true;
+  try {
+    const f = new File([blob], fileName, { type: blob.type });
+    if (navigator.canShare && navigator.canShare({ files: [f] })) { shareFile = f; btn.hidden = false; }
+  } catch (e) { /* File-Konstruktor fehlt */ }
+  let hint = '';
+  if (IS_IOS) {
+    hint = shareFile
+      ? 'iPhone/iPad: „In Galerie / Fotos speichern“ antippen und im Menü „Video sichern“ wählen – das Video landet in der Fotos-App.'
+      : 'iPhone/iPad: „Herunterladen“ antippen, dann im Video auf Teilen ⬆ und „Video sichern“.';
+    if (!blob.type.includes('mp4')) hint += ' Hinweis: Fotos-App benötigt MP4 – Dateiformat auf MP4 stellen.';
+  } else if (IS_ANDROID) {
+    hint = 'Android: „Herunterladen“ speichert das Video im Ordner „Download“ – es erscheint dann in der Galerie bzw. Google Fotos.' +
+      (shareFile ? ' Alternativ „In Galerie / Fotos speichern“ antippen und Google Fotos oder die Galerie-App wählen.' : '');
+  }
+  $('#saveHint').textContent = hint;
+}
+
+async function shareVideo() {
+  if (!shareFile) return;
+  try {
+    await navigator.share({ files: [shareFile], title: shareFile.name });
+  } catch (e) {
+    if (e.name !== 'AbortError') alert('Teilen nicht möglich: ' + e.message + '\nBitte „Herunterladen“ verwenden.');
+  }
 }
 
 function cancelExport() {
@@ -802,7 +865,11 @@ function renderGrid() {
     del.className = 'del'; del.textContent = '✕'; del.title = 'Entfernen';
     const name = document.createElement('span');
     name.className = 'name'; name.textContent = img.name;
-    el.append(c, num, del, name);
+    const ml = document.createElement('button');
+    ml.className = 'mv l'; ml.textContent = '◀'; ml.title = 'Nach vorne';
+    const mr = document.createElement('button');
+    mr.className = 'mv r'; mr.textContent = '▶'; mr.title = 'Nach hinten';
+    el.append(c, num, del, name, ml, mr);
     frag.appendChild(el);
   });
   grid.appendChild(frag);
@@ -827,6 +894,16 @@ function setupGridEvents() {
       releaseFull(state.images[i]);
       state.images.splice(i, 1);
       afterImagesChanged();
+      return;
+    }
+    if (e.target.classList.contains('mv')) {
+      const j = i + (e.target.classList.contains('l') ? -1 : 1);
+      if (j < 0 || j >= state.images.length) return;
+      pause();
+      [state.images[i], state.images[j]] = [state.images[j], state.images[i]];
+      afterImagesChanged();
+      const tl2 = getTimeline();
+      seek(j * tl2.D + Math.min(tl2.D * 0.4, 0.5));
       return;
     }
     const tl = getTimeline();
@@ -899,6 +976,8 @@ function updateControls() {
   const has = state.images.length > 0;
   const busy = !!state.exporting;
   $('#exportBtn').disabled = !has || busy;
+  $('#mbExport').disabled = !has || busy;
+  $('#mbPlay').disabled = !has || busy;
   $('#playBtn').disabled = !has || busy;
   $('#scrub').disabled = !has || busy;
   $('#emptyHint').hidden = has;
@@ -997,6 +1076,17 @@ function init() {
     $('#exportModal').hidden = true;
     $('#resultVideo').pause();
   });
+
+  $('#shareBtn').addEventListener('click', shareVideo);
+  $('#mbImages').addEventListener('click', () => $('#imgInput').click());
+  $('#mbAudio').addEventListener('click', () => $('#audioInput').click());
+  $('#mbPlay').addEventListener('click', () => (state.playing ? pause() : play()));
+  $('#mbSettings').addEventListener('click', () => $('#settingsStart').scrollIntoView({ behavior: 'smooth' }));
+  $('#mbExport').addEventListener('click', startExport);
+
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
 
   setupGridEvents();
   updateInfo();

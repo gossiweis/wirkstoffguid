@@ -2,7 +2,15 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1014">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Diashow">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
 <title>Diashow Studio – Bilder + Musik zu Video</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -32,7 +40,7 @@
       <button class="btn ghost tiny" id="removeAudio" hidden>Musik entfernen</button>
     </section>
 
-    <section>
+    <section id="settingsStart">
       <h3>2 · Format</h3>
       <div class="row">
         <label>Auflösung
@@ -198,10 +206,20 @@
         <button class="btn ghost tiny danger" id="clearAll">Alle entfernen</button>
       </div>
     </div>
-    <p class="hint">Tipp: Bilder per Drag &amp; Drop umsortieren · Klick springt zur Stelle im Video</p>
+    <p class="hint desk">Tipp: Bilder per Drag &amp; Drop umsortieren · Klick springt zur Stelle im Video</p>
+    <p class="hint touch">Tipp: Mit ◀ ▶ verschieben · Antippen springt zur Stelle im Video</p>
     <div class="grid" id="grid"></div>
   </section>
 </main>
+
+<!-- Handy-Leiste -->
+<nav class="mobilebar">
+  <button id="mbImages"><span>＋</span>Bilder</button>
+  <button id="mbAudio"><span>♪</span>Musik</button>
+  <button id="mbPlay"><span>▶</span>Vorschau</button>
+  <button id="mbSettings"><span>⚙</span>Stil</button>
+  <button id="mbExport" class="go"><span>⬇</span>Video</button>
+</nav>
 
 <!-- Lade-Overlay -->
 <div class="overlay" id="loader" hidden>
@@ -222,9 +240,11 @@
     <div id="exportResult" hidden>
       <video id="resultVideo" controls playsinline></video>
       <div class="actions">
-        <a class="btn primary" id="downloadLink" download>⬇ Video herunterladen</a>
+        <button class="btn primary" id="shareBtn" hidden>📱 In Galerie / Fotos speichern</button>
+        <a class="btn" id="downloadLink" download>⬇ Herunterladen</a>
         <button class="btn ghost" id="closeExport">Schließen</button>
       </div>
+      <p class="muted small" id="saveHint"></p>
     </div>
     <div class="actions" id="exportRunningActions">
       <button class="btn ghost danger" id="cancelExport">Abbrechen</button>
